@@ -210,7 +210,7 @@ export class Viewer {
                 e.speed),
               h('div.ctrl-row', null, e.slider, e.pos, e.save)),
             e.turns),
-          h('aside.side', null, panelTabs, e.panelLog, e.panelBench))));
+          e.side = h('aside.side', null, panelTabs, e.panelLog, e.panelBench))));
     e.header = this.root.querySelector('header.scoreboard') as HTMLElement;
     e.viewer = this.root.querySelector('.viewer') as HTMLElement;
   }
@@ -227,10 +227,13 @@ export class Viewer {
     // phone: pitch first and as big as possible, compact score bar right under it (like the FFB mobile client)
     const compact = window.innerWidth < 760;
     document.body.classList.toggle('compact-viewer', compact);
-    if (compact && e.header.previousElementSibling !== e.pitchWrap) e.pitchWrap.after(e.header);
-    if (!compact && e.header.parentElement !== e.viewer) e.viewer.prepend(e.header);
     // portrait desktop screen: panels go under the pitch so it can use the full width
-    document.body.classList.toggle('portrait-viewer', !compact && window.innerHeight > window.innerWidth * 1.1);
+    const portrait = !compact && window.innerHeight > window.innerWidth * 1.1;
+    document.body.classList.toggle('portrait-viewer', portrait);
+    // score bar: under the pitch on phones / portrait screens, top of the side column on landscape desktop
+    if (compact || portrait) { if (e.header.previousElementSibling !== e.pitchWrap) e.pitchWrap.after(e.header); }
+    else if (e.header.parentElement !== e.side) e.side.prepend(e.header);
+    e.header.classList.toggle('in-side', !compact && !portrait);
     const w = e.pitchWrap.clientWidth || this.root.clientWidth;
     let maxH: number;
     if (compact) {
@@ -239,7 +242,7 @@ export class Viewer {
     } else {
       // desktop: everything that must stay visible under the pitch (controls, turn strip) is subtracted
       const top = e.pitchWrap.getBoundingClientRect().top + window.scrollY;
-      const below = this.opts.live ? 12 : (e.controls.offsetHeight + e.turns.offsetHeight + 24);
+      const below = (this.opts.live ? 12 : (e.controls.offsetHeight + e.turns.offsetHeight + 24)) + (portrait ? e.header.offsetHeight + 6 : 0);
       maxH = Math.max(260, window.innerHeight - top - below);
     }
     // automatic orientation: whichever gives the biggest squares (portrait screens get a vertical pitch)

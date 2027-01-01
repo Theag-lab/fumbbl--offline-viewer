@@ -391,7 +391,7 @@ body.viewing .back-pill { display: block; }
 body.viewing:not(.compact-viewer) .viewer { gap: 6px; }
 body.viewing:not(.compact-viewer) .scoreboard { padding: 4px 12px; }
 body.viewing:not(.compact-viewer) .sb-team .logo { width: 34px; height: 34px; }
-body.viewing:not(.compact-viewer) .stage { grid-template-columns: minmax(0, 1fr) 320px; gap: 8px; }
+body.viewing:not(.compact-viewer) .stage { grid-template-columns: minmax(0, 1fr) clamp(250px, 17vw, 320px); gap: 8px; }
 body.viewing:not(.compact-viewer) .main-col { gap: 6px; }
 body.viewing:not(.compact-viewer) .side { top: 6px; height: calc(100vh - 86px); }
 @media (max-width: 980px) {
@@ -400,3 +400,16 @@ body.viewing:not(.compact-viewer) .side { top: 6px; height: calc(100vh - 86px); 
 }
 body.viewing.portrait-viewer .stage { grid-template-columns: 1fr; }
 body.viewing.portrait-viewer .side { position: static; height: 45vh; }
+
+/* landscape desktop: score bar lives at the top of the side column, the pitch gets the full height */
+.scoreboard.in-side { grid-template-columns: 1fr; row-gap: 4px; border: 0; border-bottom: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; padding: 8px 10px; }
+.scoreboard.in-side .sb-mid { grid-column: 1 / -1; grid-row: 1; }
+.scoreboard.in-side .sb-line { gap: 8px; flex-wrap: wrap; }
+.scoreboard.in-side .sb-team .logo { width: 28px; height: 28px; }
+.scoreboard.in-side .sb-team strong { font-size: 13px; }
+.scoreboard.in-side .sb-team.away { flex-direction: row; text-align: left; border-right: 0; border-left: 3px solid var(--away); }
+.scoreboard.in-side .sb-team { padding: 2px 6px; }
+body.viewing:not(.compact-viewer) .side { height: calc(100vh - 14px); }
+body.viewing.portrait-viewer .side { height: 45vh; }
+body.viewing.portrait-viewer .scoreboard { margin-top: 0; }
+.panel-tabs button { white-space: nowrap; padding: 9px 4px; }
