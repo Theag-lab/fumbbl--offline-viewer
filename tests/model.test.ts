@@ -32,6 +32,14 @@ test('replaying all commands reproduces the final game state', () => {
     compared++;
   }
   assert.ok(compared > 20);
+  // why / when / by whom players were sent to a box
+  for (const [id, b] of Object.entries(final.boxInfo)) {
+    if (!b.reason) continue;
+    assert.equal(s.boxInfo[id]?.reason, b.reason, `box reason of ${info.playerName(id)}`);
+    assert.equal(s.boxInfo[id]?.turn, b.turn);
+    assert.equal(s.boxInfo[id]?.by ?? null, b.by ?? null);
+  }
+  assert.ok(Object.values(final.boxInfo).some(b => b.reason));
   assert.equal(s.moveSquares.length, final.moveSquares.length);
   assert.equal(s.pushback.length, final.pushback.length);
   assert.equal(s.trackNumbers.length, final.trackNumbers.length);

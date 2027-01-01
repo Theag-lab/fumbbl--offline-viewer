@@ -59,7 +59,11 @@ export interface ViewState {
   actingAction: string | null;
   defenderId: string | null;
   finished: boolean;
+  /** why / when / by whom a player was sent to a box (KO, injury, ban…) */
+  boxInfo: Record<string, BoxInfo>;
 }
+
+export interface BoxInfo { reason?: string | null; turn?: number | null; half?: number | null; by?: string | null; seriousInjury?: string | null }
 
 /** Static information (teams, player definitions) that does not change during the replay. */
 export class GameInfo {
@@ -197,7 +201,7 @@ export function initialState(game: FfbGame, info: GameInfo): ViewState {
     scoreHome: 0, scoreAway: 0, weather: 'Nice Weather',
     ball: null, ballInPlay: false, ballMoving: false, bomb: null,
     players, moveSquares: [], trackNumbers: [], pushback: [], dice: [], blood: [],
-    actingPlayerId: null, actingAction: null, defenderId: null, finished: false,
+    actingPlayerId: null, actingAction: null, defenderId: null, finished: false, boxInfo: {},
   };
 }
 
@@ -220,7 +224,20 @@ export function stateFromGame(game: FfbGame): ViewState {
     blood: fm.bloodspotArray.map(b => ({ c: b.coordinate, injury: b.injury })),
     actingPlayerId: game.actingPlayer?.playerId ?? null, actingAction: game.actingPlayer?.playerAction ?? null,
     defenderId: game.defenderId ?? null, finished: !!game.finished,
+    boxInfo: boxInfoFromGame(game),
   };
+}
+
+function boxInfoFromGame(game: FfbGame): Record<string, BoxInfo> {
+  const out: Record<string, BoxInfo> = {};
+  for (const tr of [game.gameResult?.teamResultHome, game.gameResult?.teamResultAway]) {
+    for (const pr of (tr?.playerResults ?? []) as any[]) {
+      if (pr.sendToBoxReason || pr.seriousInjury) out[pr.playerId] = {
+        reason: pr.sendToBoxReason, turn: pr.sendToBoxTurn, half: pr.sendToBoxHalf, by: pr.sendToBoxByPlayerId, seriousInjury: pr.seriousInjury,
+      };
+    }
+  }
+  return out;
 }
 
 const same = (a: Coord | null | undefined, b: Coord | null | undefined) =>
@@ -290,6 +307,11 @@ function applyChange(s: ViewState, id: string, key: string | null, v: any) {
     case 'gameSetFinished': s.finished = v != null; break;
     case 'actingPlayerSetPlayerId': s.actingPlayerId = v; break;
     case 'actingPlayerSetPlayerAction': s.actingAction = v; break;
+    case 'playerResultSetSendToBoxReason': if (key) (s.boxInfo[key] ??= {}).reason = v; break;
+    case 'playerResultSetSendToBoxTurn': if (key) (s.boxInfo[key] ??= {}).turn = v; break;
+    case 'playerResultSetSendToBoxHalf': if (key) (s.boxInfo[key] ??= {}).half = v; break;
+    case 'playerResultSetSendToBoxByPlayerId': if (key) (s.boxInfo[key] ??= {}).by = v; break;
+    case 'playerResultSetSeriousInjury': if (key) (s.boxInfo[key] ??= {}).seriousInjury = v; break;
   }
 }
 

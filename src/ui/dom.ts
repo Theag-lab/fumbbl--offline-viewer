@@ -56,3 +56,24 @@ export function fmtSize(bytes: number) {
 }
 
 export function online() { return navigator.onLine; }
+
+/** Long press on touch screens (with a short vibration), plain click with a mouse. */
+export function longPress(el: HTMLElement, onLong: () => void, onMouseClick?: () => void, ms = 450) {
+  let timer: number | undefined;
+  let start: { x: number; y: number } | null = null;
+  let fired = false;
+  el.addEventListener('contextmenu', e => e.preventDefault());
+  el.addEventListener('pointerdown', e => {
+    fired = false; start = { x: e.clientX, y: e.clientY };
+    window.clearTimeout(timer);
+    if (e.pointerType !== 'mouse') timer = window.setTimeout(() => { fired = true; navigator.vibrate?.(15); onLong(); }, ms);
+  });
+  el.addEventListener('pointermove', e => {
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) window.clearTimeout(timer);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, () => window.clearTimeout(timer));
+  el.addEventListener('click', e => {
+    if (fired) { fired = false; e.preventDefault(); return; }
+    if ((e as PointerEvent).pointerType === 'mouse' || (e as PointerEvent).pointerType === '') onMouseClick?.();
+  });
+}

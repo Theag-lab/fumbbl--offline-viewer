@@ -7,6 +7,9 @@ const SNAPSHOT_EVERY = 100;
 
 export interface TurnMarker { index: number; half: number; home: boolean; turn: number }
 /** Big announcements shown across the pitch (kick-off result, weather). */
+/** One armour / injury roll against a player, to explain how he left the pitch. */
+export interface InjuryRecord { index: number; playerId: string; result: string; detail: string; type: string; attackerId: string | null; half: number; turn: number }
+
 export interface Banner { index: number; kind: 'kickoff' | 'weather'; title: string; subtitle: string }
 
 const diceSum = (a: any) => Array.isArray(a) ? a.reduce((x: number, y: number) => x + y, 0) : Number(a) || 0;
@@ -25,6 +28,7 @@ export class Replayer {
   /** command indexes where a player activation starts (playerAction report) */
   readonly activations: number[] = [];
   readonly banners: Banner[] = [];
+  readonly injuries: InjuryRecord[] = [];
   private pendingBlock: { block: FieldEvent | null } = { block: null };
   private snapshots: ViewState[] = [];
   private head: ViewState;          // state after all known commands
@@ -61,6 +65,19 @@ export class Replayer {
       if (reports.length) {
         if (reports.some(r => r.reportId === 'playerAction')) this.activations.push(index + 1);
         for (const r of reports) {
+          if (r.reportId === 'injury' && r.defenderId && r.armorBroken) {
+            const RES: Record<number, string> = { 3: 'À terre', 4: 'Sonné', 5: 'KO', 6: 'Blessé (BH)', 7: 'Blessure grave', 8: 'Mort' };
+            const inj = Number(r.injury) || 0;
+            const dup = this.injuries.find(i => i.index === index + 1 && i.playerId === r.defenderId);
+            // same roll reported twice in one command (e.g. before / after an apothecary): keep the latest
+            const rec: InjuryRecord = {
+              index: index + 1, playerId: r.defenderId, result: RES[inj] ?? `Blessure ${inj}`,
+              detail: `AV ${diceSum(r.armorRoll)}${r.injuryRoll ? ` · Inj ${diceSum(r.injuryRoll)}` : ''}${r.casualtyRoll ? ` · Cas ${diceSum(r.casualtyRoll)}` : ''}${r.seriousInjury ? ` · ${r.seriousInjury}` : ''}`,
+              type: r.injuryType ?? '', attackerId: r.attackerId ?? null,
+              half: before.half || this.head.half, turn: this.head.homePlaying ? this.head.turnHome : this.head.turnAway,
+            };
+            if (dup) Object.assign(dup, rec); else this.injuries.push(rec);
+          }
           if (r.reportId === 'kickoffResult' && r.kickoffResult)
             this.banners.push({ index: index + 1, kind: 'kickoff', title: r.kickoffResult, subtitle: `Coup d'envoi · ${diceSum(r.kickoffRoll)}` });
           else if (r.reportId === 'weather' && r.weather)
@@ -131,6 +148,11 @@ export class Replayer {
       out.push(e);
     }
     return out.reverse();
+  }
+
+  /** Injury rolls against a player up to the current position, newest last. */
+  injuriesOf(playerId: string): InjuryRecord[] {
+    return this.injuries.filter(i => i.playerId === playerId && i.index <= this.position);
   }
 
   nextTurnIndex(): number | null {

@@ -3,7 +3,7 @@ import { Replayer, type Banner } from '../ffb/replayer';
 import { PitchRenderer } from '../render/pitch';
 import { settings } from '../settings';
 import { loadImage } from '../storage/db';
-import { clear, h, toast } from './dom';
+import { clear, h, longPress, toast } from './dom';
 
 const BOX_LABEL: Record<number, string> = {
   [BOX.RSV]: 'Réserves', [BOX.KO]: 'K.O.', [BOX.BH]: 'Blessés', [BOX.SI]: 'Blessures graves',
@@ -16,6 +16,21 @@ const STATE_LABEL: Record<number, string> = {
 };
 const WEATHER: Record<string, string> = {
   'Nice Weather': '⛅', 'Sweltering Heat': '🔥', 'Very Sunny': '☀️', 'Pouring Rain': '🌧️', 'Blizzard': '❄️',
+};
+const BOX_REASON: Record<string, string> = {
+  blocked: 'bloqué', fouled: 'agressé', crowdPushed: 'poussé dans la foule', crowdKicked: 'botté dans la foule',
+  dodgeFail: 'esquive ratée', gfiFail: 'foncer raté', foulBan: 'expulsé pour agression', secretWeaponBan: 'expulsé (arme secrète)',
+  kicked: 'botté', leapFail: 'saut raté', stabbed: 'poignardé', hitByRock: 'touché par un rocher', eaten: 'dévoré',
+  hitByThrownPlayer: 'percuté par un joueur lancé', landingFail: 'atterrissage raté', piledOn: 'écrasé (Piling On)',
+  chainsaw: 'tronçonné', bitten: 'mordu par un coéquipier', nurglesRot: 'infecté (Nurgle)', lightning: 'foudroyé',
+  fireball: 'touché par une boule de feu', koOnPilingOn: 'KO en Piling On', bomb: 'touché par une bombe',
+  ballAndChain: 'touché par un boulet', projectileVomit: 'vomi dessus', trapDoorFall: 'tombé dans une trappe',
+  officiousRef: 'expulsé par l’arbitre', thrownKeg: 'touché par un tonneau', breatheFire: 'brûlé (souffle de feu)',
+  mng: 'convalescent', quickBite: 'mordu', saboteur: 'KO en sabotant', sabotaged: 'arme sabotée',
+};
+const INJ_TYPE: Record<string, string> = {
+  block: 'bloqué par', foul: 'agressé par', crowdpush: 'poussé dans la foule par', dropDodge: 'esquive ratée',
+  dropGfi: 'foncer raté', dropLeap: 'saut raté', stab: 'poignardé par', chainsaw: 'tronçonné par',
 };
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8];
 
@@ -150,7 +165,7 @@ export class Viewer {
 
     const panelTabs = h('div.panel-tabs', null,
       h('button.active', { onclick: (ev: Event) => this.panel('log', ev) }, 'Actions & chat'),
-      h('button', { onclick: (ev: Event) => this.panel('bench', ev) }, 'Bancs'));
+      e.benchTab = h('button', { onclick: (ev: Event) => this.panel('bench', ev) }, 'Bancs'));
     // FFB mobile layout: actions and chat side by side, latest lines at the bottom
     e.chat = h('div.log.chat');
     const chatInput = h('input', { type: 'text', placeholder: 'Message aux spectateurs…', maxlength: 500, enterkeyhint: 'send' }) as HTMLInputElement;
@@ -166,8 +181,9 @@ export class Viewer {
     for (const box of [e.log, e.chat]) box.addEventListener('scroll', () => {
       box.dataset.pinned = String(box.scrollTop + box.clientHeight >= box.scrollHeight - 24);
     });
-    e.panelBench = h('div.panel.bench-panel', { hidden: true },
-      h('h4', null, info.home.teamName), e.dugHome, h('h4', null, info.away.teamName), e.dugAway);
+    e.benchHomeHead = h('h4.bench-head.home');
+    e.benchAwayHead = h('h4.bench-head.away');
+    e.panelBench = h('div.panel.bench-panel', { hidden: true }, e.benchHomeHead, e.dugHome, e.benchAwayHead, e.dugAway);
 
     clear(this.root,
       h('div.viewer' + (this.opts.live ? '.live' : ''), null,
@@ -375,7 +391,7 @@ export class Viewer {
     this.renderLog();
     this.renderTurns();
     this.renderDugouts(s);
-    if (this.selected) this.showPlayer(this.selected);
+    if (this.selected) this.showPlayer(this.selected, this.cardFloating);
   }
 
   private renderStatus(s: ViewState) {
@@ -444,28 +460,91 @@ export class Viewer {
     if (box.dataset.pinned !== 'false' || !this.playing) box.scrollTop = box.scrollHeight;
   }
 
+  /** Injury rolls suffered so far, and the current reason for being in a box. */
+  private playerHistory(id: string) {
+    const info = this.replayer.info;
+    const inj = this.replayer.injuriesOf(id);
+    const st = this.replayer.state.players[id];
+    const inBox = !!boxOf(st?.coord);
+    const why = inBox ? this.outReason(id) : '';
+    if (!inj.length && !why) return null;
+    return h('div.pc-hist', null, h('b', null, 'Blessures : '),
+      h('ul', null,
+        inj.map(i => h('li', null, `T${i.turn}${i.half ? ` MT${i.half > 2 ? 'P' : i.half}` : ''} — ${i.result}`,
+          i.attackerId ? ` (${INJ_TYPE[i.type] ?? 'par'} ${info.playerName(i.attackerId)})` : i.type ? ` (${INJ_TYPE[i.type] ?? i.type})` : '',
+          h('small', null, ` ${i.detail}`))),
+        why && !inj.length ? h('li', null, why) : null));
+  }
+
+  private benchSig = '';
+
   private renderDugouts(s: ViewState) {
     const info = this.replayer.info;
     const groups: Record<string, string[]> = {};
+    const onField = { h: 0, a: 0 };
     for (const [id, p] of Object.entries(s.players)) {
       const b = boxOf(p.coord);
-      if (!b) continue;
+      const home = info.players.get(id)?.home ?? true;
+      if (!b) { if (p.coord) onField[home ? 'h' : 'a']++; continue; }
       (groups[`${b.home ? 'h' : 'a'}${b.box}`] ??= []).push(id);
     }
+    const OUT = [BOX.KO, BOX.BH, BOX.SI, BOX.RIP, BOX.BAN];
+    const count = (side: string, boxes: number[]) => boxes.reduce((n, b) => n + (groups[side + b]?.length ?? 0), 0);
+    const stats = (side: 'h' | 'a') => ({ field: onField[side], reserve: count(side, [BOX.RSV]), out: count(side, OUT) });
+    const sh = stats('h'), sa = stats('a');
+
+    // tab label: reserves-out per team, home in red, away in blue
+    const sig = JSON.stringify([groups, sh, sa, OUT.flatMap(b => [...(groups['h' + b] ?? []), ...(groups['a' + b] ?? [])].map(id => [s.boxInfo[id], this.replayer.injuriesOf(id).length]))]);
+    if (sig === this.benchSig) return;
+    this.benchSig = sig;
+    clear(this.els.benchTab, 'Bancs ',
+      h('span.bench-score.home', { title: `${info.home.teamName} : réserves - sortis` }, `${sh.reserve}-${sh.out}`), ' ',
+      h('span.bench-score.away', { title: `${info.away.teamName} : réserves - sortis` }, `${sa.reserve}-${sa.out}`));
     for (const home of [true, false]) {
+      const st = home ? sh : sa;
+      clear(home ? this.els.benchHomeHead : this.els.benchAwayHead,
+        h('span', null, info.team(home).teamName),
+        h('small', null, `${st.field} sur le terrain · ${st.reserve} en réserve · ${st.out} sorti${st.out > 1 ? 's' : ''}`));
       const el = home ? this.els.dugHome : this.els.dugAway;
       clear(el, Object.values(BOX).map(box => {
         const ids = (groups[`${home ? 'h' : 'a'}${box}`] ?? []).sort((a, b) => (info.players.get(a)?.playerNr ?? 0) - (info.players.get(b)?.playerNr ?? 0));
         if (!ids.length) return null;
-        return h('div.box', null, h('span.box-label', null, `${BOX_LABEL[box]} (${ids.length})`),
-          h('div.chips', null, ids.map(id => this.chip(id, home))));
+        return h('div.box' + (OUT.includes(box as any) ? '.out' : ''), null, h('span.box-label', null, `${BOX_LABEL[box]} (${ids.length})`),
+          h('div.bench-rows', null, ids.map(id => this.benchRow(id, home, OUT.includes(box as any)))));
       }));
     }
   }
 
+  /** How and when a player left the pitch, e.g. "bloqué par Kozov · T3 (MT1) · AV 9 · Inj 8". */
+  private outReason(id: string): string {
+    const info = this.replayer.info;
+    const b = this.replayer.state.boxInfo[id];
+    const parts: string[] = [];
+    if (b?.reason) parts.push(BOX_REASON[b.reason] ?? b.reason);
+    if (b?.by) parts[parts.length - 1] = `${parts[parts.length - 1] ?? ''} par ${info.playerName(b.by)}`.trim();
+    if (b?.turn) parts.push(`T${b.turn}${b.half ? ` (MT${b.half > 2 ? 'P' : b.half})` : ''}`);
+    const inj = this.replayer.injuriesOf(id).at(-1);
+    if (inj) parts.push(inj.detail);
+    else if (b?.seriousInjury) parts.push(b.seriousInjury);
+    return parts.join(' · ');
+  }
+
+  private benchRow(id: string, home: boolean, out: boolean) {
+    const p = this.replayer.info.players.get(id);
+    const { codes, other } = this.replayer.info.extraSkills(id);
+    const row = h('button.bench-row', { title: 'Appui long : fiche du joueur' },
+      this.chip(id, home),
+      h('span.br-main', null,
+        h('span.br-name', null, `#${p?.playerNr ?? ''} ${p?.playerName ?? id}`,
+          codes.length || other ? h('span.br-codes', null, codes.map(c => h('b' + (c === c.toUpperCase() ? '' : '.lc'), null, c)), other ? h('i.br-dot') : null) : null),
+        out ? h('span.br-why', null, this.outReason(id) || '—') : null));
+    longPress(row, () => this.showPlayer(id, true), () => this.showPlayer(id, true));
+    return row;
+  }
+
   private chip(id: string, home: boolean) {
     const p = this.replayer.info.players.get(id);
-    const c = h('canvas.chip', { width: 28, height: 28, title: p?.playerName }) as HTMLCanvasElement;
+    const c = h('canvas.chip', { width: 28, height: 28 }) as HTMLCanvasElement;
     const icon = this.replayer.info.iconFor(id);
     const ctx = c.getContext('2d')!;
     const fallback = () => {
@@ -478,17 +557,20 @@ export class Viewer {
       const size = img.width / 4;
       ctx.drawImage(img, (home ? 0 : 2) * size, icon.index * size, size, size, 0, 0, 28, 28);
     }); else fallback();
-    return h('button.chip-btn', { onclick: () => this.showPlayer(id) }, c, h('small', null, String(p?.playerNr ?? '')));
+    return c;
   }
 
   private selected: string | null = null;
+  private cardFloating = false;
 
-  private showPlayer(id: string | null) {
+  private showPlayer(id: string | null, floating = false) {
     this.selected = id;
     this.renderer.selectedId = id;
     this.renderer.redraw();
     const card = this.els.card;
     if (!id) { card.hidden = true; return; }
+    this.cardFloating = floating;
+    card.classList.toggle('floating', floating);
     const info = this.replayer.info;
     const p = info.players.get(id);
     if (!p) { card.hidden = true; return; }
@@ -510,7 +592,8 @@ export class Viewer {
         h('tr', null, [p.movement, p.strength, `${p.agility}+`, p.passing ? `${p.passing}+` : '-', `${p.armour}+`].map(x => h('td', null, String(x))))),
       h('div.pc-skills', null, h('b', null, 'Compétences : '),
         skills.map((sk, i) => [h(extra.has(sk) ? 'span.gained' : 'span', null, sk + value(sk)), i < skills.length - 1 ? ', ' : ''])),
-      pos?.keywords?.length ? h('div.pc-kw', null, h('b', null, 'Mots-clés : '), pos.keywords.join(', ')) : null);
+      pos?.keywords?.length ? h('div.pc-kw', null, h('b', null, 'Mots-clés : '), pos.keywords.join(', ')) : null,
+      this.playerHistory(id));
     card.hidden = false;
   }
 }
