@@ -67,6 +67,8 @@ export class Viewer {
     this.layout();
     this.replayer.seek(opts.startAtEnd ? replayer.length : 0);
     this.update(false);
+    // the turn strip is only filled by the first update: measure again
+    requestAnimationFrame(() => { if (!this.destroyed) this.layout(); });
   }
 
   /** Long press (touch) or click (mouse) on a player opens its card; a short tap closes it. */
@@ -110,7 +112,7 @@ export class Viewer {
     this.pause();
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('resize', this.onResize);
-    document.body.classList.remove('compact-viewer');
+    document.body.classList.remove('compact-viewer', 'portrait-viewer');
   }
 
   private build(canvas: HTMLCanvasElement) {
@@ -196,7 +198,7 @@ export class Viewer {
         h('div.stage', null,
           h('div.main-col', null,
             e.pitchWrap,
-            h('div.controls', null,
+            e.controls = h('div.controls', null,
               h('div.ctrl-row', null,
                 btn('⏮', 'Début', () => this.replayer.seek(0)),
                 btn('⏪', 'Tour précédent (PgUp)', () => this.replayer.seek(this.replayer.prevTurnIndex())),
@@ -227,10 +229,23 @@ export class Viewer {
     document.body.classList.toggle('compact-viewer', compact);
     if (compact && e.header.previousElementSibling !== e.pitchWrap) e.pitchWrap.after(e.header);
     if (!compact && e.header.parentElement !== e.viewer) e.viewer.prepend(e.header);
+    // portrait desktop screen: panels go under the pitch so it can use the full width
+    document.body.classList.toggle('portrait-viewer', !compact && window.innerHeight > window.innerWidth * 1.1);
     const w = e.pitchWrap.clientWidth || this.root.clientWidth;
+    let maxH: number;
+    if (compact) {
+      // phone: pitch + score bar fill the screen, controls and panels are below (or floating)
+      maxH = window.innerHeight - 56;
+    } else {
+      // desktop: everything that must stay visible under the pitch (controls, turn strip) is subtracted
+      const top = e.pitchWrap.getBoundingClientRect().top + window.scrollY;
+      const below = this.opts.live ? 12 : (e.controls.offsetHeight + e.turns.offsetHeight + 24);
+      maxH = Math.max(260, window.innerHeight - top - below);
+    }
+    // automatic orientation: whichever gives the biggest squares (portrait screens get a vertical pitch)
     const o = settings.get().orientation;
-    const vertical = o === 'vertical' || (o === 'auto' && window.innerWidth < 700 && window.innerHeight > window.innerWidth);
-    const maxH = compact ? window.innerHeight - 56 : Math.max(240, window.innerHeight - 260);
+    const sqH = Math.min(w / 26, maxH / 15), sqV = Math.min(w / 15, maxH / 26);
+    const vertical = o === 'vertical' || (o === 'auto' && sqV > sqH * 1.05);
     this.renderer.resize(w, maxH, vertical);
     e.pitchWrap.classList.toggle('vertical', vertical);
     // banner font sizes are relative to the pitch width
