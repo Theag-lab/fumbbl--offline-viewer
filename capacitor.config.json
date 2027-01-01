@@ -1,0 +1,12 @@
+{
+  "appId": "fr.fumbblviewer.app",
+  "appName": "FUMBBL Replay",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}
