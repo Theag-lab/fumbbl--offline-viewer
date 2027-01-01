@@ -17,8 +17,8 @@ Application mobile (PWA installable sur Android, ou APK via Capacitor) pour rega
   sur le compteur 👁 au-dessus du chat : liste des joueurs et spectateurs connectés.
 - Visionneuse : terrain avec les sprites FUMBBL (vertical en portrait), lecture/pause, vitesse ×0,25 à ×8,
   action par action, saut par tour, journal des actions en français (dés, blocages, blessures…),
-  bancs (onglet annoté « réserves-sortis » par équipe, joueurs avec leurs compétences, comment / quand / par qui
-  ils sont sortis, jets d'armure et de blessure), fiche joueur par appui long (terrain et bancs). Sur le terrain : dés de blocage,
+  bancs (onglet annoté « réserves-sortis » par équipe, icônes groupées par état avec les lettres de compétences ;
+  au clic / appui long : fiche avec comment / quand / par qui le joueur est sorti et ses jets de blessure). Sur le terrain : dés de blocage,
   jets de d6, résultats d'armure/blessure, étiquette BLITZ / FOUL sur le joueur qui déclare l'action
   (retirée si l'action est annulée), viseur sur la cible du blitz, joueurs à terre barrés / sonnés en croix, lettres des compétences
   gagnées (B, D, G, T, M, W, F, bt, ss, sb, dp) et point jaune pour les autres. Sur téléphone : terrain pleine largeur,

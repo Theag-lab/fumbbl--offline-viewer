@@ -468,12 +468,16 @@ export class Viewer {
     const inBox = !!boxOf(st?.coord);
     const why = inBox ? this.outReason(id) : '';
     if (!inj.length && !why) return null;
-    return h('div.pc-hist', null, h('b', null, 'Blessures : '),
+    const b = this.replayer.state.boxInfo[id];
+    const left = inBox && b?.reason ? [BOX_REASON[b.reason] ?? b.reason, b.by ? `par ${info.playerName(b.by)}` : '', b.turn ? `· T${b.turn}${b.half ? ` (MT${b.half > 2 ? 'P' : b.half})` : ''}` : ''].filter(Boolean).join(' ') : '';
+    return h('div.pc-hist', null,
+      left ? h('div.pc-left', null, h('b', null, 'Sortie : '), left) : null,
+      inj.length ? h('b', null, 'Blessures : ') : null,
       h('ul', null,
         inj.map(i => h('li', null, `T${i.turn}${i.half ? ` MT${i.half > 2 ? 'P' : i.half}` : ''} — ${i.result}`,
           i.attackerId ? ` (${INJ_TYPE[i.type] ?? 'par'} ${info.playerName(i.attackerId)})` : i.type ? ` (${INJ_TYPE[i.type] ?? i.type})` : '',
           h('small', null, ` ${i.detail}`))),
-        why && !inj.length ? h('li', null, why) : null));
+        why && !inj.length && !left ? h('li', null, why) : null));
   }
 
   private benchSig = '';
@@ -510,7 +514,7 @@ export class Viewer {
         const ids = (groups[`${home ? 'h' : 'a'}${box}`] ?? []).sort((a, b) => (info.players.get(a)?.playerNr ?? 0) - (info.players.get(b)?.playerNr ?? 0));
         if (!ids.length) return null;
         return h('div.box' + (OUT.includes(box as any) ? '.out' : ''), null, h('span.box-label', null, `${BOX_LABEL[box]} (${ids.length})`),
-          h('div.bench-rows', null, ids.map(id => this.benchRow(id, home, OUT.includes(box as any)))));
+          h('div.chips', null, ids.map(id => this.benchChip(id, home))));
       }));
     }
   }
@@ -529,33 +533,50 @@ export class Viewer {
     return parts.join(' · ');
   }
 
-  private benchRow(id: string, home: boolean, out: boolean) {
+  /** Compact bench icon; details (skills, how he left the pitch) on click / long press. */
+  private benchChip(id: string, home: boolean) {
     const p = this.replayer.info.players.get(id);
-    const { codes, other } = this.replayer.info.extraSkills(id);
-    const row = h('button.bench-row', { title: 'Appui long : fiche du joueur' },
-      this.chip(id, home),
-      h('span.br-main', null,
-        h('span.br-name', null, `#${p?.playerNr ?? ''} ${p?.playerName ?? id}`,
-          codes.length || other ? h('span.br-codes', null, codes.map(c => h('b' + (c === c.toUpperCase() ? '' : '.lc'), null, c)), other ? h('i.br-dot') : null) : null),
-        out ? h('span.br-why', null, this.outReason(id) || '—') : null));
-    longPress(row, () => this.showPlayer(id, true), () => this.showPlayer(id, true));
-    return row;
+    const btn = h('button.chip-btn', { title: `#${p?.playerNr ?? ''} ${p?.playerName ?? ''}`, 'aria-label': p?.playerName ?? id },
+      this.chip(id, home, true), h('small', null, String(p?.playerNr ?? '')));
+    longPress(btn, () => this.showPlayer(id, true), () => this.showPlayer(id, true));
+    return btn;
   }
 
-  private chip(id: string, home: boolean) {
+  private chip(id: string, home: boolean, codes = false) {
     const p = this.replayer.info.players.get(id);
-    const c = h('canvas.chip', { width: 28, height: 28 }) as HTMLCanvasElement;
+    const S = 34, dpr = window.devicePixelRatio || 1;
+    const c = h('canvas.chip', { width: S * dpr, height: S * dpr }) as HTMLCanvasElement;
     const icon = this.replayer.info.iconFor(id);
     const ctx = c.getContext('2d')!;
+    ctx.scale(dpr, dpr);
+    const overlay = () => {
+      if (!codes) return;
+      const x = this.replayer.info.extraSkills(id);
+      if (x.other) {
+        ctx.fillStyle = '#ffe000'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(S / 2, S - 3.5, 2.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+      if (!x.codes.length) return;
+      ctx.font = 'bold 9px Arial, sans-serif'; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+      const w = ctx.measureText(x.codes.join('')).width + 3;
+      ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, w, 11);
+      let cx = 1.5;
+      for (const code of x.codes) {
+        ctx.fillStyle = code === code.toUpperCase() ? '#ffe36a' : '#7fe0ff';
+        ctx.fillText(code, cx, 1.5); cx += ctx.measureText(code).width;
+      }
+    };
     const fallback = () => {
-      ctx.fillStyle = home ? '#c0392b' : '#2471a3'; ctx.beginPath(); ctx.arc(14, 14, 12, 0, 7); ctx.fill();
+      ctx.fillStyle = home ? '#c0392b' : '#2471a3'; ctx.beginPath(); ctx.arc(S / 2, S / 2, S / 2 - 2, 0, 7); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(String(p?.playerNr ?? ''), 14, 15);
+      ctx.fillText(String(p?.playerNr ?? ''), S / 2, S / 2 + 1);
+      overlay();
     };
     if (icon) loadImage(icon.url).then(img => {
       if (!img) return fallback();
       const size = img.width / 4;
-      ctx.drawImage(img, (home ? 0 : 2) * size, icon.index * size, size, size, 0, 0, 28, 28);
+      ctx.drawImage(img, (home ? 0 : 2) * size, icon.index * size, size, size, 0, 0, S, S);
+      overlay();
     }); else fallback();
     return c;
   }
